@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Dokoro — Doppelkopf Robot Table</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+         margin: 0; background: #0b3d2e; color: #e8f5e9; }
+  h1,h2,h3 { margin: 0 0 0.5rem; }
+  .container { display: grid;
+    grid-template-columns: 260px 1fr 300px;
+    grid-template-rows: auto 1fr auto;
+    gap: 0.75rem; padding: 0.75rem; height: 100vh; max-height: 100vh; }
+  header { grid-column: 1 / -1; background: #075342; padding: 0.5rem 0.75rem;
+           border-radius: 8px; display: flex; gap: 1rem; align-items: center;
+           flex-wrap: wrap; }
+  .panel { background: #0e4f3c; border-radius: 8px; padding: 0.75rem;
+           overflow: auto; }
+  .hand { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px,1fr));
+          gap: 0.4rem; }
+  .card { aspect-ratio: 2/3; background: #fff; border: 1px solid #999;
+          border-radius: 6px; display: flex; flex-direction: column;
+          align-items: center; justify-content: center; font-size: 0.72rem;
+          padding: 0.25rem; user-select: none; cursor: default;
+          box-shadow: 0 2px 4px rgba(0,0,0,0.3); }
+  .card .rank { font-weight: bold; font-size: 0.9rem; }
+  .card .suit { font-size: 0.62rem; opacity: 0.85; text-transform: uppercase; }
+  .card.klub .suit { color: #1a1a1a; }
+  .card.pik .suit { color: #1a1a1a; }
+  .stream-wrap { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
+  .stream { background: #000; border-radius: 6px; overflow: hidden; position: relative; }
+  .stream img { width: 100%; height: 100%; object-fit: contain; background: #000; display: block; }
+  .stream .label { position: absolute; top: 4px; left: 6px; background: rgba(0,0,0,0.55);
+                   padding: 1px 6px; border-radius: 3px; font-size: 0.65rem; color: #fff; }
+  button { background: #2e7d4f; border: none; color: #fff; padding: 0.45rem 0.8rem;
+           border-radius: 6px; font-weight: 600; cursor: pointer; }
+  button:active { background: #1f5d3a; }
+  button.disabled { opacity: 0.5; cursor: not-allowed; }
+  input { background: #0b3d2e; border: 1px solid #3a7d5c; color: #e8f5e9;
+          padding: 0.35rem; border-radius: 4px; width: 100%; }
+  label { font-size: 0.75rem; color: #bfe3cd; display: block; margin: 0.35rem 0 0.1rem; }
+  .row { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
+  .status { font-size: 0.8rem; }
+  .badge { display: inline-block; padding: 1px 6px; border-radius: 10px;
+           font-size: 0.68rem; font-weight: 700; margin-left: 0.4rem; }
+  .busy { background: #ffb300; color: #000; } .idle { background: #2e7d4f; color: #fff; }
+  settings details { margin-top: 0.5rem; font-size: 0.78rem; }
+  settings input[type=number] { width: 7ch; }
+  .msg { font-size: 0.78rem; margin-top: 0.4rem; min-height: 1.2rem; }
+  .msg.warn { color: #ffd166; } .msg.err { color: #ff8a80; } .msg.ok { color: #6ee3a1; }
+  @media (max-width: 900px) {
+    .container { grid-template-columns: 1fr; grid-template-rows: auto 1fr auto 300px; }
+    .stream-wrap { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1 style="flex:1 1 auto;">&#127968; Dokoro</h1>
+    <div class="row" style="gap:0.5rem;">
+      <label>Mode</label>
+      <select id="modeSel" style="background:#0b3d2e;color:#e8f5e9;border:1px solid #3a7d5c;padding:0.25rem;border-radius:4px;">
+        <option value="LOCAL_TABLE_HOST">Local Table Host</option>
+        <option value="REMOTE_P4_CLIENT">Remote P4 Client</option>
+        <option value="REFEREE_MODE">Referee</option>
+        <option value="AI_BOT_MODE">AI Bot</option>
+      </select>
+      <span id="hwState" class="badge idle">IDLE</span>
+      <span id="busyFlag" class="badge bad">OFFLINE</span>
+    </div>
+  </header>
+
+  <div class="panel">
+    <h3>P4's Hand</h3>
+    <div class="row" style="margin-bottom:0.4rem;">
+      <span id="remaining" class="badge">12</span>
+      <span id="modeText" class="status"></span>
+    </div>
+    <div id="hand" class="hand"></div>
+    <div class="row" style="margin-top:0.5rem;">
+      <button id="btnScan" style="flex:1;">Scan Hand (12 cards)</button>
+    </div>
+    <div id="scanMsg" class="msg"></div>
+  </div>
+
+  <div class="panel">
+    <h3>Camera</h3>
+    <div class="stream-wrap">
+      <div class="stream"><div class="label">FEEDER</div><img id="imgFeeder" src="/stream/feeder"></div>
+      <div class="stream"><div class="label">TABLE</div><img id="imgTable" src="/stream/table"></div>
+    </div>
+  </div>
+  <div class="panel">
+    <h3>Play Card</h3>
+    <input id="cardCode" placeholder="e.g. 10H" maxlength="3">
+    <div class="row" style="margin-top:0.4rem;">
+      <button id="btnPlay" style="flex:1;">Eject Card</button>
+    </div>
+    <div id="lastDetect" class="msg" style="margin-top:0.4rem;"></div>
+
+    <details>
+      <summary style="color:#6ee3a1;cursor:pointer;">Calibration / Settings</summary>
+      <form id="settingsForm" style="margin-top:0.4rem;">
+        <div class="row">
+          <div><label>T_FEED_MS</label><input type="number" name="t_feed_ms" value="450"></div>
+          <div><label>T_RETURN_MS</label><input type="number" name="t_return_ms" value="500"></div>
+        </div>
+        <div class="row">
+          <div><label>T_EJECT_MS</label><input type="number" name="t_eject_ms" value="800"></div>
+          <div><label>VISION_SETTLE_MS</label><input type="number" name="vision_settle_ms" value="150"></div>
+        </div>
+        <div class="row">
+          <div><label>Servo IDLE deg</label><input type="number" name="servo_idle_deg" value="0"></div>
+          <div><label>Servo EJECT deg</label><input type="number" name="servo_eject_deg" value="20"></div>
+        </div>
+        <div class="row">
+          <div><label>Motor channel (M#)</label><input type="number" name="motor_channel" value="3"></div>
+          <div><label>Servo GPIO</label><input type="number" name="servo_gpio_pin" value="18"></div>
+        </div>
+        <div class="row">
+          <div><label>Motor PWM (0-255)</label><input type="number" name="motor_speed_pwm" value="180"></div>
+          <div><label>Camera mode</label>
+            <select name="cam_mode" style="width:100%;background:#0b3d2e;color:#e8f5e9;border:1px solid #3a7d5c;padding:0.25rem;border-radius:4px;">
+              <option value="SINGLE">Single</option>
+              <option value="DUAL">Dual</option>
+            </select>
+          </div>
+        </div>
+        <div class="row" style="margin-top:0.4rem;">
+          <button type="submit" style="flex:1;">Save Settings</button>
+        </div>
+      </form>
+      <div id="settingsMsg" class="msg"></div>
+    </details>
+  </div>
+</div>
+
+<script>
+  const BASE = window.location.origin;
+  let handEl = document.getElementById('hand');
+  let remainingEl = document.getElementById('remaining');
+  let busyEl = document.getElementById('busyFlag');
+  let hwStateEl = document.getElementById('hwState');
+  let lastDetectEl = document.getElementById('lastDetect');
+  let scanMsgEl = document.getElementById('scanMsg');
+  let settingsMsgEl = document.getElementById('settingsMsg');
+  let modeSel = document.getElementById('modeSel');
+
+  function cardSuitClass(c){ const s=c.suit.toUpperCase();
+    if(s==='KREUZ') return 'klub';
+    if(s==='PIK') return 'pik';
+    if(s==='HERZ') return 'herz';
+    if(s==='KARO') return 'karo';
+    return '';
+  }
+  function renderHand(cards){
+    handEl.innerHTML='';
+    for(const c of cards){
+      const div=document.createElement('div');
+      div.className='card '+cardSuitClass(c);
+      div.innerHTML='<div class="rank">'+c.code().slice(0,-1)+'</div>'+
+                    '<div class="suit">'+c.code().slice(-1)+'</div>';
+      handEl.appendChild(div);
+    }
+  }
+  async function fetchStatus(){
+    try{
+      const r=await fetch(BASE+'/api/v1/status');
+      const j=await r.json();
+      if(!j.success) return;
+      renderHand(j.hand||[]);
+      remainingEl.textContent = j.remaining??0;
+      remainingEl.className='badge '+(j.remaining<=0?'ok':'');
+      busyEl.textContent = j.busy?'BUSY':'IDLE';
+      busyEl.className='badge '+(j.busy?'busy':'idle');
+      hwStateEl.textContent = (j.hw_state||'IDLE');
+      hwStateEl.className='badge '+(j.busy?'busy':'idle');
+      if(j.last_detected && j.last_message){
+        lastDetectEl.textContent='Last: '+j.last_detected+
+          ' ('+Math.round((j.last_confidence||0)*100)+'%) — '+j.last_message;
+      }
+      document.getElementById('modeText').textContent =
+        (j.mode||'')+' • '+(j.simulate_hw?'SIM-HW ':'')+(j.simulate_vision?'SIM-VISION ':'');
+    }catch(e){ console.error(e); }
+  }
+  async function fetchSettings(){
+    try{
+      const r=await fetch(BASE+'/api/v1/settings');
+      const j=await r.json();
+      if(!j.success) return;
+      const form=document.getElementById('settingsForm');
+      for(const [k,v] of Object.entries(j)){
+        const el=form.elements[k];
+        if(el!==undefined) el.value = v;
+      }
+      modeSel.value = j.mode||'LOCAL_TABLE_HOST';
+    }catch(e){ console.error(e); }
+  }
+  async function postJSON(path, body){
+    const r=await fetch(BASE+path,{
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify(body||{})});
+    return r.json();
+  }
+  document.getElementById('btnScan').onclick=async()=>{
+    scanMsgEl.textContent='Scanning hand...';
+    scanMsgEl.className='msg';
+    const j=await postJSON('/api/v1/command/scan-hand');
+    scanMsgEl.textContent = j.message||'scan-hand started';
+    scanMsgEl.className='msg '+(j.success?'ok':'err');
+    await fetchStatus();
+  };
+  document.getElementById('btnPlay').onclick=async()=>{
+    const code=document.getElementById('cardCode').value.trim();
+    if(!code){ alert('Enter a card code, e.g. 10H'); return; }
+    scanMsgEl.textContent='';
+    const j=await postJSON('/api/v1/remote/play-card', {code});
+    scanMsgEl.textContent = (j.success?'Ejecting '+(j.code||code):(j.error||'failed'));
+    scanMsgEl.className='msg '+(j.success?'ok':'err');
+    await fetchStatus();
+  };
+  document.getElementById('settingsForm').onsubmit=async(e)=>{
+    e.preventDefault();
+    const form=document.getElementById('settingsForm');
+    const fd=new FormData(form);
+    const body={};
+    for(const [k,v] of fd.entries()) body[k]=Number(v);
+    const j=await postJSON('/api/v1/settings', body);
+    settingsMsgEl.textContent = j.message||'settings updated';
+    settingsMsgEl.className='msg '+(j.success?'ok':'err');
+    await fetchSettings();
+  };
+  modeSel.onchange=async()=>{
+    await postJSON('/api/v1/settings', {mode: modeSel.value});
+    await fetchSettings();
+  };
+
+  setInterval(fetchStatus, 1000);
+  setInterval(fetchSettings, 5000);
+  fetchStatus();
+  fetchSettings();
+</script>
+</body>
+</html>
+
+  .card.herz .suit, .card.karo .suit { color: #b00020; }
