@@ -36,7 +36,7 @@ CameraAdapter.scad, based on [piCameraMicroscopeAdapter.scad](https://github.com
 * 4 ball-bearing 625	(at the rubber bands)
 * 2 ball-bearing 683	(at the driving axis)
 * 2 rubber-bands 130*4mm 
-* [gear motor](http://www.ebay.de/itm/DC-1-5-12V-200rpm-Getriebe-Motor-elektrisch-Electric-Metal-Geared-Motor-3v-6v-9v-/231526128396?hash=item35e8085b0c:g:-XUAAOSweW5VJBSc) 12V, 200 U/min
+* [gear motor](https://funduino.com/en/products/master-mini-n20-gear-motor) 12V, 200 U/min, GA12-N20
 * [mini servo 9g SG90](http://www.ebay.de/itm/ELE-2x-Micro-Mini-Servo-SG90-RC-Servo-9g-Kabel-23cm-Neu-/222005349852) with some parts
 * a metal axis 70*3mm
 * a M3*76mm threaded rod
