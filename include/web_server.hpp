@@ -73,7 +73,7 @@ class WebServer {
     httplib::Server svr_;
     mutable std::mutex app_mtx_;   // guards app_ reads/writes across threads
     std::mutex ws_mtx_;
-    std::vector<std::shared_ptr<httplib::WebSocketConnection>> ws_clients_;
+    std::vector<std::shared_ptr<httplib::ws::WebSocket>> ws_clients_;
     std::thread broadcaster_;
     std::atomic<bool> running_{false};
 
@@ -91,7 +91,7 @@ class WebServer {
     void handle_play_card(const httplib::Request &, httplib::Response &);
     void handle_scan_frame(const httplib::Request &, httplib::Response &);
     void handle_stream(const httplib::Request &, httplib::Response &, bool feeder);
-    void handle_ws(const httplib::Request &, httplib::WebSocketConnection &ws);
+    void handle_ws(const httplib::Request &, httplib::ws::WebSocket &ws);
 
     // --- Operations ---
     void run_scan_hand_sequence();          // Sequence A

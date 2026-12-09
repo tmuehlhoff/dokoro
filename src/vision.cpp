@@ -3,6 +3,7 @@
 #include <fstream>
 #include <iostream>
 #include <sstream>
+#include <thread>
 
 namespace doko {
 
@@ -108,8 +109,8 @@ cv::Rect CardDetector::to_px(const RectI &roi, int width,
     if (roi.valid()) {
         r.x = std::clamp(roi.x, 0, width);
         r.y = std::clamp(roi.y, 0, height);
-        r.w = std::clamp(roi.w, 1, width - r.x);
-        r.h = std::clamp(roi.h, 1, height - r.y);
+        r.width = std::clamp(roi.w, 1, width - r.x);
+        r.height = std::clamp(roi.h, 1, height - r.y);
     } else {
         r = cv::Rect(0, 0, width, height);
     }
@@ -184,7 +185,7 @@ cv::Mat CardDetector::draw_overlay(cv::Mat frame, const cv::Rect &roi,
                 cv::Point(roi.x, std::max(roi.y - 10, 20)),
                 cv::FONT_HERSHEY_SIMPLEX, 0.7, cv::Scalar(0, 255, 0), 2);
     if (!det.message.empty() && !det.success) {
-        cv::putText(frame, det.message, cv::Point(roi.x, roi.y + roi.h + 20),
+        cv::putText(frame, det.message, cv::Point(roi.x, roi.y + roi.height + 20),
                     cv::FONT_HERSHEY_SIMPLEX, 0.6, cv::Scalar(0, 0, 255), 2);
     }
     return frame;
@@ -216,7 +217,7 @@ Detection CardDetector::detect_feeder() {
 
 Detection CardDetector::detect_table() {
     std::lock_guard<std::mutex> lk(frame_mtx_);
-    bool dual = (cfg_.cam_mode == CamMode::DUAL && cap_table_.opened());
+    bool dual = (cfg_.cam_mode == CamMode::DUAL && cap_table_.isOpened());
     cv::Mat &frame = dual ? table_frame_ : feeder_frame_;
     cv::Rect &roi = dual ? table_roi_px_ : feeder_roi_px_;
     cv::VideoCapture &cap = dual ? cap_table_ : cap_feeder_;
@@ -287,7 +288,6 @@ cv::Mat CardDetector::table_frame(bool with_overlay) {
     return out;
 }
 
-} // namespace doko
 Detection CardDetector::detect_frame(const cv::Mat &frame, const cv::Rect &roi) {
     return run_inference(frame, roi);
 }

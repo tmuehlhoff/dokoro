@@ -6,6 +6,7 @@
 #include <sstream>
 
 namespace doko {
+using namespace httplib;
 
 namespace {
 // Serve the embedded SPA. index.html is injected at build time as a string.
@@ -116,7 +117,7 @@ void WebServer::setup_routes() {
                  handle_stream(req, res, false);
              });
 
-    svr_.WebSocket("/ws", [this](const Request &req, WebSocketConnection &ws) {
+    svr_.WebSocket("/ws", [this](const Request &req, httplib::ws::WebSocket &ws) {
         handle_ws(req, ws);
     });
 }
@@ -307,7 +308,16 @@ void WebServer::handle_scan_hand(const Request &req, Response &res) {
                 r.message = "simulate";
                 return r;
             }
-            return vision_.detect_feeder();
+            {
+                auto det = vision_.detect_feeder();
+                ScanResult r;
+                r.success = det.success;
+                r.card = det.card;
+                r.confidence = det.confidence;
+                r.message = det.message;
+                r.timestamp = std::chrono::steady_clock::now();
+                return r;
+            }
         };
 
         for (int i = 0; i < 12; ++i) {
@@ -381,7 +391,16 @@ void WebServer::handle_play_card(const Request &req, Response &res) {
                 r.message = "simulate";
                 return r;
             }
-            return vision_.detect_feeder();
+            {
+                auto det = vision_.detect_feeder();
+                ScanResult r;
+                r.success = det.success;
+                r.card = det.card;
+                r.confidence = det.confidence;
+                r.message = det.message;
+                r.timestamp = std::chrono::steady_clock::now();
+                return r;
+            }
         };
         if (!hw_.init(app_.simulate_hw)) {
             std::lock_guard<std::mutex> lk(app_mtx_);
@@ -428,14 +447,10 @@ void WebServer::handle_scan_frame(const Request &req, Response &res) {
     bool got = false;
 
     if (content_type.find("multipart/form-data") != std::string::npos) {
-        // httplib parses multipart into req.files.
-        if (req.files.find("image") != req.files.end()) {
-            jpeg.assign(req.files.at("image").content.begin(),
-                        req.files.at("image").content.end());
-            got = true;
-        } else if (!req.files.empty()) {
-            jpeg.assign(req.files.begin()->second.content.begin(),
-                        req.files.begin()->second.content.end());
+        // httplib parses multipart into req.form.
+        if (req.form.has_file("image")) {
+            const auto file = req.form.get_file("image");
+            jpeg.assign(file.content.begin(), file.content.end());
             got = true;
         }
     } else if (content_type.find("image/jpeg") != std::string::npos ||
@@ -466,9 +481,8 @@ void WebServer::handle_scan_frame(const Request &req, Response &res) {
         det.message = "simulate";
     } else {
         // Use the feeder ROI on the single provided frame.
-        cv::Rect roi =
-            vision_.to_px_roi(cfg_.roi_feeder, frame.cols, frame.rows);
-        det = vision_.run_inference(frame, roi);
+        cv::Rect roi = vision_.to_px(cfg_.roi_feeder, frame.cols, frame.rows);
+        det = vision_.detect_frame(frame, roi);
     }
 
     app_.last_detected = det.card;
@@ -510,52 +524,45 @@ void WebServer::handle_scan_frame(const Request &req, Response &res) {
 
 void WebServer::handle_stream(const Request &req, Response &res, bool feeder) {
     (void)req;
-    res.set_header("Content-Type", "multipart/x-mixed-replace; boundary=frame");
-    res.set_header("Cache-Control", "no-cache, no-store, must-revalidate");
-    res.set_header("Pragma", "no-cache");
-    auto boundary = [&](const std::string &jpeg) {
-        std::string part;
-        part += "--frame\r\n";
-        part += "Content-Type: image/jpeg\r\n";
-        part += "Content-Length: " + std::to_string(jpeg.size()) + "\r\n\r\n";
-        part += jpeg;
-        part += "\r\n";
-        res.write(part);
-    };
-    while (svr_.is_running()) {
-        cv::Mat frame = feeder ? vision_.feeder_frame(true)
-                               : vision_.table_frame(true);
-        if (frame.empty()) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(50));
-            continue;
-        }
-        std::vector<uchar> buf;
-        cv::imencode(".jpg", frame, buf,
-                     std::vector<int>{cv::IMWRITE_JPEG_QUALITY, 70});
-        if (buf.empty()) continue;
-        std::string jpeg(buf.begin(), buf.end());
-        // Use boundary framing:
-        std::string part;
-        part += "--frame\r\nContent-Type: image/jpeg\r\n";
-        part += "Content-Length: " + std::to_string(jpeg.size()) + "\r\n\r\n";
-        part += jpeg;
-        part += "\r\n";
-        if (!res.write(part)) break;
-        std::this_thread::sleep_for(std::chrono::milliseconds(66)); // ~15 fps
-    }
+    res.set_chunked_content_provider(
+        "multipart/x-mixed-replace; boundary=frame",
+        [this, feeder](size_t /*offset*/, httplib::DataSink &sink) {
+            cv::Mat frame =
+                feeder ? vision_.feeder_frame(true) : vision_.table_frame(true);
+            if (frame.empty()) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                return true; // keep trying
+            }
+            std::vector<uchar> buf;
+            cv::imencode(".jpg", frame, buf,
+                         std::vector<int>{cv::IMWRITE_JPEG_QUALITY, 70});
+            if (buf.empty()) return true;
+            std::string part;
+            part += "--frame\r\nContent-Type: image/jpeg\r\n";
+            part += "Content-Length: " + std::to_string(buf.size()) + "\r\n\r\n";
+            if (!sink.write(part.data(), part.size())) return false;
+            if (!sink.write(reinterpret_cast<const char *>(buf.data()),
+                            buf.size()))
+                return false;
+            std::string tail = "\r\n";
+            if (!sink.write(tail.data(), tail.size())) return false;
+            std::this_thread::sleep_for(std::chrono::milliseconds(66)); // ~15fps
+            return true; // keep streaming
+        });
 }
 
-void WebServer::handle_ws(const Request &req, WebSocketConnection &ws) {
+void WebServer::handle_ws(const Request &req, httplib::ws::WebSocket &ws) {
     (void)req;
     std::lock_guard<std::mutex> lk(ws_mtx_);
-    auto ptr = std::shared_ptr<httplib::WebSocketConnection>(&ws, [](auto*) {});
+    auto ptr = std::shared_ptr<httplib::ws::WebSocket>(&ws, [](auto*) {});
     // Note: cpp-httplib manages the connection lifetime; we just store a
     // non-owning reference wrapper via a shared_ptr with a no-op deleter.
     ws_clients_.push_back(ptr);
     ws.send(status_json().dump());
     std::cout << "[web] ws client connected (" << ws_clients_.size() << ")\n";
     // The connection remains open until the client disconnects.
-    while (ws.read()) {
+    std::string ws_msg;
+    while (ws.read(ws_msg)) {
         // Echo/ignore incoming text; could accept commands here.
     }
     {

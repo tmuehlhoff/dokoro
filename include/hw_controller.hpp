@@ -67,6 +67,7 @@ class Pca9685 {
     bool write8(uint8_t reg, uint8_t val);
     bool read8(uint8_t reg, uint8_t &val);
     void msleep(int ms);
+};
 //------------------------------------------------------------------------------
 // SG90 servo driver via liblgpio (BCM GPIO numbering). External 5V regulator.
 //------------------------------------------------------------------------------
@@ -123,7 +124,7 @@ class DokoroHardwareController {
   public:
     using DetectFn = std::function<ScanResult()>;
 
-    DokoroHardwareController(const Config &cfg);
+    DokoroHardwareController(Config &cfg);
     ~DokoroHardwareController();
     DokoroHardwareController(const DokoroHardwareController &) = delete;
     DokoroHardwareController &operator=(const DokoroHardwareController &) = delete;
@@ -150,7 +151,7 @@ class DokoroHardwareController {
     void set_motor_speed(int pwm);
 
   private:
-    const Config &cfg_;
+    Config &cfg_;
     bool simulate_hw_ = false;
     mutable std::mutex mtx_;
     HwState state_ = HwState::IDLE;

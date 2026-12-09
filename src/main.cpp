@@ -100,7 +100,14 @@ int main(int argc, char *argv[]) {
         std::cerr << "[main] vision open failed\n";
     }
     hw.set_detect_fn([&vision]() -> ScanResult {
-        return vision.detect_feeder();
+        auto det = vision.detect_feeder();
+        ScanResult r;
+        r.success = det.success;
+        r.card = det.card;
+        r.confidence = det.confidence;
+        r.message = det.message;
+        r.timestamp = std::chrono::steady_clock::now();
+        return r;
     });
 
     WebServer server(hw, vision, rules, cfg, app);

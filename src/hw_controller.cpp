@@ -182,7 +182,7 @@ bool ServoLgpio::set_pulse_us(int us) {
 //==============================================================================
 // DokoroHardwareController
 //==============================================================================
-DokoroHardwareController::DokoroHardwareController(const Config &cfg) : cfg_(cfg) {
+DokoroHardwareController::DokoroHardwareController(Config &cfg) : cfg_(cfg) {
     pca_ = std::make_unique<Pca9685>(cfg.motor_hat_i2c_bus,
                                      cfg.motor_hat_i2c_addr);
     servo_ = std::make_unique<ServoLgpio>(cfg.servo_gpio_pin,
@@ -338,18 +338,20 @@ bool DokoroHardwareController::eject_card() {
 }
 
 ScanResult DokoroHardwareController::scan_one_card(DetectFn detect) {
-    std::lock_guard<std::mutex> lk(mtx_);
     ScanResult res;
     res.timestamp = std::chrono::steady_clock::now();
-    set_state_locked(HwState::SCANNING);
-    bool ok = feed_to_scan();
+    {
+        std::lock_guard<std::mutex> lk(mtx_);
+        set_state_locked(HwState::SCANNING);
+    }
+    bool ok = feed_to_scan();  // locks internally, ends in IDLE
     if (ok) ok = sleep_ms_interruptible(cfg_.vision_settle_ms);
     if (ok && detect) {
-        lk.unlock();
-        res = detect();
-        lk.lock();
+        res = detect();  // run vision without holding the hw lock
+        std::lock_guard<std::mutex> lk(mtx_);
         set_state_locked(HwState::IDLE);
     } else {
+        std::lock_guard<std::mutex> lk(mtx_);
         set_state_locked(HwState::IDLE);
         res.success = false;
         res.message = ok ? "detection skipped" : "feed failed";
